@@ -1,6 +1,11 @@
 import type { RouteResult, RouteSegment, Waypoint } from '../../types'
 
-const OSRM_BASE = 'https://router.project-osrm.org/route/v1'
+const FOSSGIS_BASE = 'https://routing.openstreetmap.de'
+
+function getOsrmUrl(profile: 'driving' | 'walking' | 'cycling', coords: string, options: string = ''): string {
+  const service = profile === 'walking' ? 'routed-foot' : profile === 'cycling' ? 'routed-bike' : 'routed-car'
+  return `${FOSSGIS_BASE}/${service}/route/v1/driving/${coords}?${options}`
+}
 
 /** Fetches a full route via OSRM and returns coordinates, distance, and duration estimates for driving/walking. */
 export async function calculateRoute(
@@ -13,7 +18,7 @@ export async function calculateRoute(
   }
 
   const coords = waypoints.map((p) => `${p.lng},${p.lat}`).join(';')
-  const url = `${OSRM_BASE}/${profile}/${coords}?overview=full&geometries=geojson&steps=false`
+  const url = getOsrmUrl(profile, coords, 'overview=full&geometries=geojson&steps=false')
 
   const response = await fetch(url, { signal })
   if (!response.ok) {
@@ -38,6 +43,7 @@ export async function calculateRoute(
   } else {
     duration = route.duration
   }
+
 
   const walkingDuration = distance / (5000 / 3600)
   const drivingDuration: number = route.duration
@@ -100,24 +106,39 @@ export async function calculateSegments(
   if (!waypoints || waypoints.length < 2) return []
 
   const coords = waypoints.map((p) => `${p.lng},${p.lat}`).join(';')
-  const url = `${OSRM_BASE}/driving/${coords}?overview=false&geometries=geojson&steps=false&annotations=distance,duration`
 
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error('Route could not be calculated')
+  const drivingUrl = getOsrmUrl('driving', coords, 'overview=false&geometries=geojson&steps=false&annotations=distance,duration')
+  const footUrl = getOsrmUrl('walking', coords, 'overview=false&geometries=geojson&steps=false&annotations=distance,duration')
 
-  const data = await response.json()
-  if (data.code !== 'Ok' || !data.routes?.[0]) throw new Error('No route found')
+  const [drivingRes, footRes] = await Promise.all([
+    fetch(drivingUrl, { signal }),
+    fetch(footUrl, { signal })
+  ])
 
-  const legs = data.routes[0].legs
-  return legs.map((leg: { distance: number; duration: number }, i: number): RouteSegment => {
+  if (!drivingRes.ok || !footRes.ok) throw new Error('Route could not be calculated')
+
+  const drivingData = await drivingRes.json()
+  const footData = await footRes.json()
+
+  if (drivingData.code !== 'Ok' || !drivingData.routes?.[0] || footData.code !== 'Ok' || !footData.routes?.[0]) {
+    throw new Error('No route found')
+  }
+
+  const drivingLegs = drivingData.routes[0].legs
+  const footLegs = footData.routes[0].legs
+
+  return drivingLegs.map((drivingLeg: { distance: number; duration: number }, i: number): RouteSegment => {
+    const footLeg = footLegs[i] || drivingLeg
     const from: [number, number] = [waypoints[i].lat, waypoints[i].lng]
     const to: [number, number] = [waypoints[i + 1].lat, waypoints[i + 1].lng]
     const mid: [number, number] = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
-    const walkingDuration = leg.distance / (5000 / 3600)
+    const walkingDuration = footLeg.distance / (5000 / 3600)
+
+
     return {
       mid, from, to,
       walkingText: formatDuration(walkingDuration),
-      drivingText: formatDuration(leg.duration),
+      drivingText: formatDuration(drivingLeg.duration),
     }
   })
 }

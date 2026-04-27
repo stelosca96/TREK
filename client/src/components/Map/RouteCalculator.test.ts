@@ -8,7 +8,7 @@ import {
   generateGoogleMapsUrl,
 } from './RouteCalculator'
 
-const OSRM_BASE = 'https://router.project-osrm.org/route/v1'
+const FOSSGIS_BASE = 'https://routing.openstreetmap.de'
 
 const buildOsrmRouteResponse = (distance = 5000, duration = 360) => ({
   code: 'Ok',
@@ -34,7 +34,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-002: returns parsed coordinates on success', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json(buildOsrmRouteResponse())
       )
     )
@@ -44,7 +44,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-003: returns formatted distance text for >= 1000 m', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json(buildOsrmRouteResponse(1500, 360))
       )
     )
@@ -54,7 +54,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-004: returns formatted distance in meters for short routes', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json(buildOsrmRouteResponse(800, 360))
       )
     )
@@ -66,7 +66,7 @@ describe('calculateRoute', () => {
     const distance = 5000
     const osrmDuration = 999
     server.use(
-      http.get(`${OSRM_BASE}/walking/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-foot/route/v1/driving/:coords`, () =>
         HttpResponse.json(buildOsrmRouteResponse(distance, osrmDuration))
       )
     )
@@ -78,7 +78,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-006: throws when OSRM returns non-ok HTTP status', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json({}, { status: 500 })
       )
     )
@@ -87,7 +87,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-007: throws when OSRM code is not Ok', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json({ code: 'NoRoute', routes: [] })
       )
     )
@@ -96,7 +96,7 @@ describe('calculateRoute', () => {
 
   it('FE-COMP-ROUTECALCULATOR-008: respects AbortSignal', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json(buildOsrmRouteResponse())
       )
     )
@@ -116,12 +116,22 @@ describe('calculateSegments', () => {
 
   it('FE-COMP-ROUTECALCULATOR-010: returns segment midpoints and travel times', async () => {
     server.use(
-      http.get(`${OSRM_BASE}/driving/:coords`, () =>
+      http.get(`${FOSSGIS_BASE}/routed-car/route/v1/driving/:coords`, () =>
         HttpResponse.json({
           code: 'Ok',
           routes: [
             {
               legs: [{ distance: 1000, duration: 120 }],
+            },
+          ],
+        })
+      ),
+      http.get(`${FOSSGIS_BASE}/routed-foot/route/v1/driving/:coords`, () =>
+        HttpResponse.json({
+          code: 'Ok',
+          routes: [
+            {
+              legs: [{ distance: 500, duration: 360 }],
             },
           ],
         })
@@ -137,6 +147,7 @@ describe('calculateSegments', () => {
     expect(seg.mid[0]).toBeCloseTo(expectedMid[0])
     expect(seg.mid[1]).toBeCloseTo(expectedMid[1])
     expect(seg.drivingText).toBe('2 min')
+    expect(seg.walkingText).toBe('6 min')
   })
 })
 
